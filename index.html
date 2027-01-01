@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Banana Swing 3D VR</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071b18;font-family:system-ui,Arial;color:#fff}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{position:fixed;top:14px;left:14px;z-index:3;padding:12px 15px;border:1px solid #7dbb83;border-radius:13px;background:#061c19d9;max-width:min(440px,calc(100vw - 28px));backdrop-filter:blur(8px);pointer-events:none}
+#hud strong{display:block;color:#ffe17a;letter-spacing:.08em;font-size:15px}
+#hud span{font-size:12px;color:#d4ead7;line-height:1.5}
+#message{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:3;padding:10px 14px;border-radius:12px;background:#061c19d9;border:1px solid #588d64;text-align:center;font-size:13px;max-width:calc(100vw - 28px);white-space:normal}
+#start{position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:linear-gradient(#061b18bb,#061b18ee);padding:22px}
+#panel{max-width:520px;text-align:center;padding:25px;border:1px solid #80bd78;border-radius:20px;background:#102d25;box-shadow:0 18px 70px #0008}
+#panel h1{margin:0 0 8px;color:#ffe17a;font-size:clamp(26px,6vw,42px)}
+#panel p{color:#d6e9d6;line-height:1.5}
+button{border:0;border-radius:12px;background:#f1ca4b;color:#2a2814;padding:13px 20px;font-weight:800;font-size:16px;cursor:pointer}
+#vrslot{margin-top:12px}
+#hint{font-size:12px;color:#b8d2bd}
+</style>
+</head>
+<body>
+<div id="hud"><strong>BANANA SWING · JUNGLE VR</strong><span id="stats">Distance: 0 m · Find a glowing golden vine</span><br><span>Desktop: WASD move · Mouse look · Click grapple · Space release · R restart</span><br><span>VR: Point a controller at a golden hook and squeeze trigger to grab; release to let go.</span></div>
+<div id="message">Look for glowing golden hooks above the jungle.</div>
+<div id="start"><div id="panel"><h1>🍌 BANANA SWING</h1><p>A 3D jungle swinging adventure. Explore on desktop or enter VR on a compatible headset such as Meta Quest 3S.</p><p id="hint">For VR, open this page from a secure HTTPS website in the Quest Browser. WebXR is not available from a plain local file.</p><button id="play">START ADVENTURE</button><div id="vrslot"></div></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import { VRButton } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/webxr/VRButton.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8bc5ad);
+scene.fog = new THREE.FogExp2(0x9bc9ad,0.0085);
+const camera = new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.08,600);
+camera.position.set(0,2.3,7);
+const renderer = new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+renderer.setSize(innerWidth,innerHeight);
+renderer.xr.enabled=true;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.15;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xc9f5df,0x29432c,2.0));
+const sun=new THREE.DirectionalLight(0xffe8b4,3.0);sun.position.set(-35,65,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-90;sun.shadow.camera.right=90;sun.shadow.camera.top=90;sun.shadow.camera.bottom=-90;scene.add(sun);
+const mat=(color,rough=.85)=>new THREE.MeshStandardMaterial({color,roughness:rough});
+const groundMat=mat(0x315b36), trunkMat=mat(0x63452b), leafMats=[mat(0x176b45),mat(0x23844b),mat(0x3d9a50),mat(0x0d513b)];
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(600,600),groundMat);floor.rotation.x=-Math.PI/2;floor.position.y=-.25;floor.receiveShadow=true;scene.add(floor);
+// A winding river gives the jungle depth and a visible fall hazard.
+const riverMat=new THREE.MeshStandardMaterial({color:0x168c91,metalness:.22,roughness:.22,transparent:true,opacity:.92});
+for(let i=0;i<14;i++){const river=new THREE.Mesh(new THREE.BoxGeometry(5,.12,13),riverMat);river.position.set(Math.sin(i*.7)*10,-.12,-i*18-8);river.rotation.y=Math.sin(i*.7)*.28;scene.add(river);}
+const trees=[];
+function tree(x,z,s=1){
+ const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
+ const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.42,.72,8,9),trunkMat);trunk.position.y=4;trunk.castShadow=true;g.add(trunk);
+ for(let j=0;j<7;j++){const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(2.2+Math.random()*1.3,1),leafMats[Math.floor(Math.random()*leafMats.length)]);crown.position.set((Math.random()-.5)*3,7+Math.random()*3,(Math.random()-.5)*3);crown.scale.y=.75;crown.castShadow=true;g.add(crown);}
+ scene.add(g);trees.push(g);
+}
+for(let z=12;z>-250;z-=13){tree(-12-Math.random()*8,z,0.85+Math.random()*.7);tree(12+Math.random()*8,z-4,0.85+Math.random()*.7);}
+for(let i=0;i<70;i++){const x=(Math.random()-.5)*100,z=-Math.random()*300-10;if(Math.abs(x)>20)tree(x,z,.5+Math.random()*.8);}
+// Far layered hills.
+for(let i=0;i<18;i++){const h=new THREE.Mesh(new THREE.ConeGeometry(13+Math.random()*10,24+Math.random()*28,7),mat(i%2?0x386f56:0x477e5e));h.position.set((i-9)*18,8,-155-Math.random()*40);scene.add(h);}
+// Golden grapple points and visible hanging vines.
+const hooks=[];
+const hookMat=new THREE.MeshStandardMaterial({color:0xffd34d,emissive:0x9a5c08,emissiveIntensity:1.6,metalness:.25,roughness:.3});
+for(let i=0;i<22;i++){
+ const z=-10-i*11.5, x=Math.sin(i*.83)*5.8;
+ const anchor=new THREE.Vector3(x,7.2+(i%3)*.55,z);
+ const vine=new THREE.Mesh(new THREE.CylinderGeometry(.045,.065,anchor.y,6),mat(0x347e48));vine.position.set(x*.65,anchor.y/2,z);vine.rotation.z=-x*.04;scene.add(vine);
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(.34,.09,8,18),hookMat);ring.position.copy(anchor);ring.rotation.x=Math.PI/2;ring.castShadow=true;scene.add(ring);
+ const orb=new THREE.Mesh(new THREE.SphereGeometry(.15,12,10),new THREE.MeshBasicMaterial({color:0xfff3a0}));orb.position.copy(anchor);scene.add(orb);
+ hooks.push(anchor);
+}
+// Stylized banana mascot ahead of the camera.
+const banana=new THREE.Group();
+const yellow=new THREE.MeshStandardMaterial({color:0xffd52f,roughness:.38});
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.32,.95,6,12),yellow);body.rotation.z=-.22;body.castShadow=true;banana.add(body);
+const tip=new THREE.Mesh(new THREE.ConeGeometry(.13,.28,8),mat(0x80501d));tip.position.set(.04,.68,0);tip.rotation.z=Math.PI;banana.add(tip);
+const eyeMat=new THREE.MeshBasicMaterial({color:0x241b12});
+for(const x of [-.13,.13]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.045,10,8),eyeMat);eye.position.set(x,.12,.28);banana.add(eye);}
+const smile=new THREE.Mesh(new THREE.TorusGeometry(.105,.018,6,12,Math.PI),mat(0x754020));smile.position.set(0,-.04,.29);smile.rotation.z=Math.PI;banana.add(smile);
+banana.position.set(0,1.3,4);scene.add(banana);
+// Rope line.
+const ropeGeo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
+const rope=new THREE.Line(ropeGeo,new THREE.LineBasicMaterial({color:0xf6e4a4}));rope.visible=false;scene.add(rope);
+let pos=new THREE.Vector3(0,2.2,7),vel=new THREE.Vector3(),yaw=0,pitch=0,grapple=null,ropeLen=0,score=0,active=false,mouseDown=false;
+const keys={};let last=performance.now();
+const stats=document.querySelector('#stats'),message=document.querySelector('#message');
+function chooseHook(origin,dir,maxDist=20){
+ let best=null,bestD=Infinity;
+ for(const h of hooks){const to=h.clone().sub(origin),along=to.dot(dir);if(along<1||along>maxDist)continue;const side=to.sub(dir.clone().multiplyScalar(along)).length();if(side<3.4&&along<bestD){best=h;bestD=along;}}
+ return best;
+}
+function attach(origin,dir){const h=chooseHook(origin,dir);if(h){grapple=h.clone();ropeLen=THREE.MathUtils.clamp(pos.distanceTo(grapple),3.4,14);message.textContent='ROPE ATTACHED — build momentum, then release!';}}
+function release(){if(grapple){grapple=null;rope.visible=false;vel.y+=1.2;message.textContent='Released! Aim for the next golden hook.';}}
+function reset(){pos.set(0,2.2,7);vel.set(0,0,0);grapple=null;score=0;yaw=0;pitch=0;}
+document.querySelector('#play').addEventListener('click',()=>{active=true;document.querySelector('#start').style.display='none';});
+const vrButton=VRButton.createButton(renderer);vrButton.style.position='relative';vrButton.style.margin='12px auto 0';vrButton.style.display='inline-block';document.querySelector('#vrslot').appendChild(vrButton);
+renderer.xr.addEventListener('sessionstart',()=>{document.querySelector('#start').style.display='none';active=true;message.textContent='VR ACTIVE — point at a golden hook and squeeze trigger.';});
+renderer.xr.addEventListener('sessionend',()=>{message.textContent='VR ended. Desktop controls are ready.';});
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')release();if(e.code==='KeyR')reset();});
+addEventListener('keyup',e=>keys[e.code]=false);
+renderer.domElement.addEventListener('click',()=>{if(!renderer.xr.isPresenting && active){const dir=new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch));attach(pos,dir);}});
+renderer.domElement.addEventListener('pointerdown',e=>{if(e.button===2)return;mouseDown=true;});
+addEventListener('pointerup',()=>mouseDown=false);
+renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
+renderer.domElement.addEventListener('pointermove',e=>{if(mouseDown&&!renderer.xr.isPresenting){yaw-=e.movementX*.0025;pitch=THREE.MathUtils.clamp(pitch-e.movementY*.0025,-1.1,1.1);}});
+function update(dt){
+ if(!active)return;
+ const xr=renderer.xr.isPresenting;
+ let forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw)),right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+ let move=new THREE.Vector3();
+ if(keys.KeyW||keys.ArrowUp)move.add(forward);if(keys.KeyS||keys.ArrowDown)move.sub(forward);if(keys.KeyA||keys.ArrowLeft)move.sub(right);if(keys.KeyD||keys.ArrowRight)move.add(right);
+ if(move.lengthSq()>0)move.normalize();
+ if(!xr){vel.addScaledVector(move,12*dt);vel.y-=9.8*dt;}
+ else {vel.y-=9.8*dt;}
+ // Trigger grip uses controller ray direction; hold to remain attached, release to let go.
+ if(xr){
+  const session=renderer.xr.getSession();
+  for(const source of session.inputSources){
+   if(source.gamepad){const pressed=source.gamepad.buttons[0]?.pressed;const grip=renderer.xr.getController(source.handedness==='left'?0:1);const mat4=grip.matrixWorld;const origin=new THREE.Vector3().setFromMatrixPosition(mat4);const dir=new THREE.Vector3(0,0,-1).transformDirection(mat4);if(pressed&&!grapple)attach(origin,dir);if(!pressed&&grapple)release();}
+  }
+ }
+ if(grapple){
+  const radial=pos.clone().sub(grapple),dist=radial.length();if(dist>0.001){radial.normalize();if(dist>ropeLen)pos.copy(grapple.clone().addScaledVector(radial,ropeLen));vel.addScaledVector(radial,-vel.dot(radial));}
+  rope.visible=true;rope.geometry.setFromPoints([grapple,pos]);
+  if(move.lengthSq()>0)vel.addScaledVector(move,18*dt);
+ }else{vel.x*=Math.pow(.992,dt*60);vel.z*=Math.pow(.992,dt*60);rope.visible=false;}
+ pos.addScaledVector(vel,dt);
+ if(pos.y<1.3){pos.y=1.3;vel.y=Math.max(0,vel.y);vel.x*=.75;vel.z*=.75;}
+ if(pos.y>32){pos.y=32;vel.y=0;}
+ if(pos.z<-275){reset();message.textContent='Jungle course reset — swing farther this time!';}
+ score=Math.max(score,Math.floor(Math.max(0,7-pos.z)*1.5));
+ stats.textContent=`Distance: ${score} m · ${grapple?'ROPE ATTACHED':'Find a glowing golden vine'}`;
+ banana.position.copy(pos).add(new THREE.Vector3(0,-.65,-1.6));banana.rotation.z=THREE.MathUtils.clamp(-vel.x*.04,-.7,.7);
+ if(!xr){camera.position.copy(pos);camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);}
+}
+function animate(now){
+ const dt=Math.min(.035,(now-last)/1000);last=now;update(dt);
+ // Gentle shimmer on the grapple points.
+ const t=now*.002;hooks.forEach((h,i)=>{const obj=scene.children.find(o=>o.isMesh&&o.geometry?.type==='TorusGeometry'&&o.position.distanceTo(h)<.01);if(obj)obj.scale.setScalar(1+Math.sin(t+i)*.08);});
+ renderer.render(scene,camera);
+}
+renderer.setAnimationLoop(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
